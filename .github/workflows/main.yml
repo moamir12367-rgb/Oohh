@@ -11,62 +11,19 @@ jobs:
       - name: Get code
         uses: actions/checkout@v4
 
-      - name: Find Android project (zip ya folder)
+      - name: Find Android project
         run: |
-          python3 - <<'PY'
-          import os, zipfile, io
-          root = os.getcwd()
-          env_file = os.environ.get('GITHUB_ENV')
-
-          def find_settings(base):
-              for dp, dn, fn in os.walk(base):
-                  dn[:] = [d for d in dn if d not in ('.git', 'build', 'unpacked', '.gradle')]
-                  if 'settings.gradle.kts' in fn:
-                      return dp
-              return None
-
-          def emit(path):
-              rel = os.path.relpath(path, root)
-              print("Project folder:", rel)
-              if env_file:
-                  with open(env_file, 'a') as f:
-                      f.write(f"PROJECT_DIR={rel}\n")
-
-          found = find_settings(root)
-          if found:
-              emit(found)
-          else:
-              zips = []
-              for dp, dn, fn in os.walk(root):
-                  dn[:] = [d for d in dn if d not in ('.git', 'unpacked')]
-                  zips += [os.path.join(dp, f) for f in fn if f.lower().endswith('.zip')]
-              print("Zip files repo mein:", [os.path.relpath(z, root) for z in zips] or "koi nahi")
-              out = os.path.join(root, 'unpacked')
-              os.makedirs(out, exist_ok=True)
-              done = False
-          for z in zips:
-                  zf = zipfile.ZipFile(z)
-                  names = zf.namelist()
-                  if any(n.endswith('settings.gradle.kts') for n in names):
-                      zf.extractall(out)
-                      done = True
-                      print("Extracted:", os.path.relpath(z, root))
-                      break
-                  nested = [n for n in names if n.endswith('IronDesign-Android.zip')]
-                  if nested:
-                      zipfile.ZipFile(io.BytesIO(zf.read(nested[0]))).extractall(out)
-                      done = True
-                      print("Extracted nested zip from:", os.path.relpath(z, root))
-                      break
-              if not done:
-                  print("ERROR: IronDesign-Android.zip repo ke root mein nahi mili. Zip upload karein.")
-                  raise SystemExit(1)
-              found = find_settings(out)
-              if not found:
-                  print("ERROR: zip ke andar settings.gradle.kts nahi mila.")
-                  raise SystemExit(1)
-              emit(found)
-          PY
+          ZIP=$(find . -maxdepth 2 -name "IronDesign-Android*.zip" -not -path "./.git/*" | head -n 1)
+          if [ -z "$ZIP" ]; then ZIP=$(find . -maxdepth 2 -name "*.zip" -not -path "./.git/*" | head -n 1); fi
+          if [ -z "$ZIP" ]; then echo "ERROR: zip repo ke root mein nahi mili. IronDesign-Android.zip upload karein."; exit 1; fi
+          echo "Zip mili: $ZIP"
+          rm -rf unpacked
+          unzip -q "$ZIP" -d unpacked
+          SETTINGS=$(find unpacked -name settings.gradle.kts | head -n 1)
+          if [ -z "$SETTINGS" ]; then echo "ERROR: zip ke andar settings.gradle.kts nahi mila. Sahi zip upload karein (IronDesign-Android.zip)."; exit 1; fi
+          PROJ=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$PROJ" >> "$GITHUB_ENV"
+          echo "Project folder: $PROJ"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
